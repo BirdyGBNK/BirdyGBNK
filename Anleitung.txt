@@ -1,0 +1,61 @@
+Musikbot für Discord | Server und Windows
+
+SCHNELLSTART IM CHAT
+Einem normalen Sprachkanal beitreten und /play auswählen. Im Feld link eine öffentliche URL einfügen oder unter datei eine Audiodatei hochladen. Im Chat erscheint ein Player mit drei Button-Reihen. Bei Spotify die Option youtube auf Wahr setzen oder im Linkfenster ja eingeben, wenn eine YouTube-Ersatzaufnahme erwünscht ist. Über „+ Link“ weitere Songs und Listen einfügen. Pause wechselt zu Weiter. Skip springt zum nächsten Song. Liste zeigt die nächsten Titel, Stopp leert die Liste und trennt die Verbindung. Ohne DJ-Rolle können alle im selben Sprachkanal steuern. Die Befehle /pause, /weiter, /skip, /queue und /stop bleiben verfügbar.
+
+DISCORD EINRICHTEN
+Öffne https://discord.com/developers/applications und erstelle mit New Application eine eigene Anwendung nur für diesen Bot. Er ersetzt beim Start die Serverbefehle seiner Anwendung.
+Unter Installation aktiviere Guild Install. Wähle die Scopes bot und applications.commands und die Rechte Kanäle ansehen, Nachrichten senden, Links einbetten, Verbinden und Sprechen. Speichere und öffne den Install Link, um den Bot deinem Server hinzuzufügen. Du brauchst dafür Server verwalten. Privilegierte Intents sind nicht erforderlich.
+Unter Bot kannst du mit Reset Token einen Token erzeugen und kopieren. Halte ihn geheim. Teile die .env-Datei und den eingerichteten Ordner mit niemandem.
+
+SERVER MIT DOCKER COMPOSE
+Voraussetzung ist ein laufender Linux-Server mit Docker Engine und Compose v2. Der Hoster muss ausgehendes UDP für Discord Voice und HTTPS erlauben. Keine eingehenden Ports nötig. Docker-Installation siehe https://docs.docker.com/engine/install/
+
+Entpackten Ordner Musikbot auf den Server kopieren, inklusive .dockerignore. Im Terminal in diesen Ordner wechseln. Beim ersten Start ausführen
+
+cp -n config.example .env
+chmod 600 .env
+nano .env
+
+DISCORD_TOKEN eintragen. Für Spotify zusätzlich im Dashboard https://developer.spotify.com/dashboard eine App mit Web API anlegen und Client ID und Client Secret in die entsprechenden Felder eintragen. Der Bot verwendet Client Credentials ohne Nutzeranmeldung. Die Spotify-Felder dürfen leer bleiben, wenn du nur YouTube, SoundCloud oder Dateien nutzt. Speichern mit Strg+O, Enter und Strg+X. Die .env nie veröffentlichen.
+
+docker compose up -d --build
+docker compose logs -f --tail=50
+
+Wenn „Bereit auf“ erscheint, mit Strg+C die Logansicht verlassen. Der Bot läuft im Hintergrund weiter. Docker muss beim Systemstart aktiv sein. Der Container startet nach Abstürzen und Serverneustarts automatisch neu, sofern er nicht bewusst gestoppt wurde. Der PC kann dann ausbleiben. Nur eine Instanz mit demselben Token betreiben.
+
+Status prüfen mit docker compose ps
+Stoppen mit docker compose down
+Nach Änderungen an .env mit docker compose up -d neu laden.
+Bei Problemen mit Medienquellen yt-dlp aktualisieren
+docker compose build --pull --no-cache
+docker compose up -d
+
+WINDOWS ZUM AUSPROBIEREN
+Aktuelles Node.js LTS ab 24.17 mit npm von https://nodejs.org/ installieren. Für Links zusätzlich yt-dlp.exe von https://github.com/yt-dlp/yt-dlp/releases/latest in den entpackten Bot-Ordner legen. Start.cmd öffnen. Beim ersten Start werden npm-Pakete und FFmpeg installiert. Im Editor HIER_EINTRAGEN ersetzen, optional Spotify-Daten ergänzen, speichern und schließen. Fenster offen lassen.
+
+QUELLEN UND GRENZEN
+• Spotify über open.spotify.com für zugängliche öffentliche Nutzer-Playlists, Alben und Titel. Keine privaten Listen. Spotify liefert Titel und Künstler. Der Bot spielt den ersten passenden YouTube-Suchtreffer. Version und Verfügbarkeit können abweichen. Spotify kann den Zugriff je nach App und Playlist einschränken.
+• YouTube und YouTube Music für normale Video- und Playlist-Links. Enthält der Link list=, wird die Liste gewählt. SoundCloud für Titel und Sets über soundcloud.com. Bei Kurzlinks zuerst im Browser öffnen und die vollständige Adresse kopieren. Manche Anbieter blockieren Server-IP-Adressen oder verlangen Anmeldung. Nutze nur freigegebene Inhalte und beachte die Nutzungsbedingungen der Dienste.
+• MP3, WAV, FLAC und OGG bis zum Discord-Uploadlimit. Bei abgelaufenen Datei-Links erneut hochladen.
+• Bis zu 100 Einträge pro Import, 200 wartende Titel pro Discord-Server und eine Stunde je Titel. Nach einer Minute ohne Musik verlässt der Bot den Sprachkanal und bleibt für /play erreichbar. Die Warteschlange bleibt bei einem Neustart gespeichert.
+
+
+STEUERUNG UND SPEICHERUNG
+/lautstaerke wert legt 0 bis 100 Prozent fest. Die Buttons ändern um zehn Prozentpunkte.
+/mix mischt die wartenden Titel einmal. /loop wechselt zwischen Titel, Liste und aus.
+/merken ersetzt die gemeinsame Lieblingsliste dieses Discord-Servers durch den aktuellen Titel und die Warteschlange. Dateien werden ausgelassen. ♥ Titel fügt einen einzelnen Linktitel hinzu oder entfernt ihn. /favoriten spielt die gespeicherte Liste. Bei gespeicherten Spotify-Titeln gilt die ursprüngliche Zustimmung zur YouTube-Suche auch beim erneuten Abspielen.
+/auto spielt nach dem Ende der Liste zufällige Favoriten. Wiederholung hat Vorrang. Skip überspringt auch bei aktivem Loop. Bei Fehlern endet Autoplay, wenn nichts mehr wartet.
+/dj rolle setzt die DJ-Rolle. /dj ohne Rolle hebt sie auf. Wer den Server verwalten darf, kann immer steuern. Andere dürfen ohne erforderliche DJ-Rolle nur die Liste ansehen.
+
+Bei einem Neustart beginnt der letzte Titel von vorn, wenn noch Menschen im bisherigen Kanal sind. Sonst holt /play beim nächsten Start die gespeicherte Liste vor den neu angeforderten Titeln zurück. Mit /stop die Liste bewusst löschen. Gespeichert werden Kanal-IDs, Titel, Links, DJ-Rolle und Einstellungen im Docker-Volume musikdaten bzw. lokal unter data. Diese Daten vertraulich behandeln. Das Löschen des Volumes entfernt die gespeicherten Listen.
+
+OPTIONALES ADMIN-DASHBOARD
+In .env DASHBOARD_PASSWORD auf ein eigenes zufälliges Passwort mit mindestens 16 Zeichen setzen, z. B. 32 zufällige Buchstaben und Zahlen. Leer lassen deaktiviert den Zugang. Nach Änderungen den Bot neu starten. Das Passwort erlaubt die Steuerung aller aktiven Sitzungen unabhängig von DJ-Rollen. Nur dem Betreiber geben.
+Lokal http://127.0.0.1:8787 öffnen. Auf einem Server vom eigenen PC aus einen SSH-Tunnel starten, dabei Benutzer und Server ersetzen
+
+ssh -N -L 8787:127.0.0.1:8787 benutzer@server
+
+Terminal offen lassen und auf dem PC http://127.0.0.1:8787 öffnen. Port 8787 nicht öffentlich freigeben. Neue Sitzungen und Linkimporte starten in Discord. Das Dashboard steuert aktive Sitzungen.
+
+Tests ohne Discord mit node test.cjs und node player-test.cjs

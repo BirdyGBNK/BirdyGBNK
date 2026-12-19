@@ -1,0 +1,42 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Musikbot · Regie</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:7vh 20px;max-width:820px;background:#10121c;color:#f5f6ff;font:16px/1.5 system-ui}
+header{color:#7ce6c8;letter-spacing:3px;font-weight:700}h1{font-size:clamp(30px,6vw,52px);letter-spacing:-.045em;margin:8px 0 30px}
+article,form{background:#1b2030;padding:24px;border:1px solid #32394d;border-radius:20px;margin:16px 0;overflow-wrap:anywhere}
+button,input{font:inherit;border:0;border-radius:10px;padding:10px 15px;background:#323950;color:white;margin:4px 4px 4px 0;max-width:100%}
+button{cursor:pointer}button:first-of-type{background:#7ce6c8;color:#112620;font-weight:bold}button:hover{outline:2px solid #aaaaff}
+small,p,li{color:#bdc6dd}h2{margin:6px 0}output{color:#7ce6c8}ol{max-height:300px;overflow:auto}
+</style>
+<header>♫ &nbsp; MUSIKBOT</header><h1>Deine Wiedergabe</h1>
+<form><label>Admin-Passwort<br><input type=password required autocomplete=current-password></label><button>Anmelden</button></form>
+<output></output><main></main>
+<script>
+const form=document.querySelector('form'),main=document.querySelector('main'),notice=document.querySelector('output');
+let key='',timer,last='';
+function el(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+async function request(path,method='GET'){
+ const r=await fetch(path,{method,headers:{Authorization:'Bearer '+key}});
+ const data=await r.json();if(!r.ok)throw Error(data);return data
+}
+async function update(){
+ try{
+ const list=await request('/sessions');form.hidden=true;
+ if(last===JSON.stringify(list))return;
+ last=JSON.stringify(list);main.replaceChildren();
+ if(!list.length)el(main,'p','Noch keine aktive Sitzung. Starte die Musik in Discord mit /play.');
+ for(const s of list){
+ const card=el(main,'article','');
+ el(card,'small',s.name+'  /  '+(s.paused?'PAUSE':'PLAYER'));
+ el(card,'h2',s.track||'Bereit');
+ el(card,'p',s.volume+' %   ·   Loop '+s.loop+'   ·   Auto '+(s.auto?'an':'aus')+'   ·   '+s.favorites+' Favoriten');
+ for(const [cmd,label] of Object.entries({toggle:s.paused?'Weiter':'Pause',skip:'Skip',leiser:'− 10 %',lauter:'+ 10 %',mix:'Mischen',loop:'Loop',auto:'Auto',herz:'♥ Titel',stop:'Stopp'})){
+ el(card,'button',label).onclick=async()=>{try{notice.textContent=await request('/'+s.id+'/'+cmd,'POST');await update()}catch(e){notice.textContent=e.message}};
+ }
+ el(card,'h3','Als Nächstes · '+s.queue.length);
+ const ol=el(card,'ol','');s.queue.forEach(t=>el(ol,'li',t));
+ }
+ }catch(e){form.hidden=false;notice.textContent=e.message;clearInterval(timer)}
+}
+form.onsubmit=e=>{e.preventDefault();key=form.querySelector('input').value;notice.textContent='';clearInterval(timer);timer=setInterval(update,4000);update()};
+</script></html>

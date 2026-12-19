@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict');
+const fs=require('fs'),os=require('os'),path=require('path');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'musiktest-'));
+process.chdir(dir);
+const {control,move,profile,snapshot}=require('./state');
+const a={name:'A',url:'a',remote:true},b={name:'B',url:'b',remote:true};
+const s={id:'123',current:a,queue:[b],message:{channel:{},guild:{name:'Demo'}},resource:{playbackDuration:42,volume:{setVolume(){}}},ready:true,player:{state:{status:'playing'}}};
+const p=profile(s.id);
+control(s,'merken');assert.equal(p.favs.length,2);
+control(s,'loop');move(s);assert.equal(s.current,a);
+s.skip=true;move(s);assert.equal(s.current,b);
+control(s,'loop');move(s);assert.equal(s.current,b);
+control(s,'loop');control(s,'auto');move(s);assert.equal(s.current.name,'A');
+control(s,'lautstaerke',99);control(s,'lauter');assert.equal(p.volume,100);
+snapshot(s);assert.equal(JSON.parse(fs.readFileSync('data/state.json'))['123'].pending[0].name,'A');
+s.failed=true;move(s);assert.equal(s.current,undefined);
+console.log('Player OK');

@@ -1,0 +1,20 @@
+services:
+  musikbot:
+    build: .
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      DASHBOARD_BIND: 0.0.0.0
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - musikdaten:/app/data
+volumes:
+  musikdaten:
