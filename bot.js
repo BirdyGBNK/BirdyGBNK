@@ -202,4 +202,14 @@ bot.on(Events.InteractionCreate,async i=>{
   }else await handle(i,cmd);}
   catch(e){console.error(e.name,e.code);if(i.deferred) await i.editReply('Fehler bei der Ausführung. Prüfe die Bot-Rechte und die Installation.').catch(()=>{});}
 });
-bot.login(process.env.DISCORD_TOKEN).catch(()=>{console.error('Anmeldung fehlgeschlagen. Prüfe Token und Internetverbindung.');process.exit(1);});
+console.log('[Start] Discord-Anmeldung. DISCORD_TOKEN vorhanden:', Boolean(process.env.DISCORD_TOKEN));
+const checkReady=setTimeout(()=>console.warn('[Start] Nach 30 Sekunden noch keine Discord-Verbindung. Gateway-Status:',bot.ws.status),30000);
+bot.once(Events.ClientReady,()=>{
+  clearTimeout(checkReady);
+  console.log('[Discord] Online als',bot.user.tag,'| Server:',bot.guilds.cache.size);
+  if(!bot.guilds.cache.size) console.log('[Discord] Bitte diese App mit dem bot-Scope zum Server hinzufuegen.');
+});
+bot.on(Events.ShardError,e=>console.error('[Gateway]',e.name,e.code));
+bot.on(Events.ShardDisconnect,e=>console.warn('[Gateway] Getrennt, Code',e.code));
+bot.login(process.env.DISCORD_TOKEN).catch(e=>{console.error("[Login]",e.name,e.code);console.error('Anmeldung fehlgeschlagen. Prüfe Token und Internetverbindung.');process.exit(1);});
+
