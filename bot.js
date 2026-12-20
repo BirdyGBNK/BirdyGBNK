@@ -5,6 +5,7 @@ const {spawn} = require('node:child_process');
 const ffmpeg = process.env.FFMPEG_PATH || require('ffmpeg-static');
 const music=require('./sources');
 const {db,save,profile,snapshot,move,control}=require('./state');
+music.check();
 const busy=new Set();
 function panel(s){
   const button=(id,label,style=2)=>({type:2,custom_id:'music:'+id,label,style});
@@ -12,7 +13,7 @@ function panel(s){
   const paused=s.player.state.status===A.Paused;
   return {allowedMentions:{parse:[]},embeds:[{color:0x28bfa1,title:paused?'Ⅱ   Pause':'♫   Musikbot',
     description:s.current?.name||'Bereit für Musik',footer:{text:s.queue.length+' warten · '+p.volume+' % · Loop '+p.loop+' · Auto '+(p.auto?'an':'aus')}}],
-    components:[{type:1,components:[button('add','+ Link',3),button('toggle',paused?'Weiter':'Pause',1),button('skip','Skip'),button('queue','Liste'),button('stop','Stopp',4)]},
+    components:[{type:1,components:[button('add','+ Musik',3),button('toggle',paused?'Weiter':'Pause',1),button('skip','Skip'),button('queue','Liste'),button('stop','Stopp',4)]},
       {type:1,components:[button('leiser','− 10 %'),button('lauter','+ 10 %'),button('mix','Mischen'),button('loop','Loop'),button('auto','Auto',p.auto?3:2)]},
       {type:1,components:[button('herz','♥ Titel'),button('favoriten','Favoriten spielen')]}]};
 }
@@ -25,14 +26,14 @@ const sessions = new Map();
 const commands = Object.entries({
   dj:'DJ-Rolle setzen, ohne Rolle ausschalten', merken:'Lieblingsliste mit aktuellen Linktiteln überschreiben',
   favoriten:'Lieblingsliste einreihen', mix:'Mischen',loop:'Wiederholung wechseln',auto:'Autoplay aus Favoriten',lautstaerke:'Lautstärke ändern',
-  play:'Link oder Audiodatei abspielen', pause:'Musik pausieren', weiter:'Musik fortsetzen',
+  datei:'Eigene Audiodatei abspielen', play:'Songname oder Link abspielen', pause:'Musik pausieren', weiter:'Musik fortsetzen',
   skip:'Titel überspringen', queue:'Warteschlange anzeigen', stop:'Liste leeren und Sprachkanal verlassen'
 }).map(([name,description])=>{
   const c = new SlashCommandBuilder().setName(name).setDescription(description);
-  if(name==='play') c.addAttachmentOption(o=>o.setName('datei').setDescription('MP3, WAV, FLAC oder OGG').setRequired(false)).addStringOption(o=>o.setName('link').setDescription('Spotify, YouTube oder SoundCloud').setMaxLength(1000));
+  if(name==='play') c.addStringOption(o=>o.setName('suche').setDescription('Songname oder Link').setMaxLength(2000).setRequired(true));
+  if(name==='datei') c.addAttachmentOption(o=>o.setName('datei').setDescription('MP3, WAV, FLAC oder OGG').setRequired(true));
   if(name==='dj') c.setDefaultMemberPermissions(32n).addRoleOption(o=>o.setName('rolle').setDescription('DJ-Rolle'));
   if(name==='lautstaerke') c.addIntegerOption(o=>o.setName('wert').setDescription('Prozent').setMinValue(0).setMaxValue(100).setRequired(true));
-  if(name==='play') c.addBooleanOption(o=>o.setName('youtube').setDescription('Bei Spotify ausdrücklich YouTube-Ersatztreffer erlauben'));
   return c.toJSON();
 });
 async function register(guild){
@@ -90,17 +91,19 @@ function next(s){
     '-i',input?'pipe:0':track.url,'-vn','-t','3600','-ar','48000','-ac','2','-f','s16le','pipe:1'],
     {windowsHide:true,stdio:[input?'pipe':'ignore','pipe','ignore']});
   let warned=false;
-  function warn(){
+  function warn(reason){
     if(warned || sessions.get(s.id)!==s) return;
+    if(typeof reason==='string')console.warn('[Audio]',reason);
     warned=true;
     if(s.current===track)s.failed=true;
     if(Date.now()-(s.lastWarning||0)<15000) return;
     s.lastWarning=Date.now();
-    track.channel.send({content:'Wiedergabe fehlgeschlagen für '+track.name+'. Quelle nicht verfügbar, Titel übersprungen.',allowedMentions:{parse:[]}}).catch(()=>{});
+    track.channel.send({content:'Wiedergabe fehlgeschlagen für '+track.name+'. '+(typeof reason==='string'?reason:'Quelle nicht verfügbar, Titel übersprungen.'),allowedMentions:{parse:[]}}).catch(()=>{});
   }
   if(input){
     child.stdin.on('error',()=>{});
-    input.on('error',()=>{warn();child.stdin.end()});
+    input.on('error',e=>{warn(music.explain(e));child.stdin.end()});
+    input.on('close',code=>{if(code && !input.killed)warn(music.explain(input))});
     input.stdout.pipe(child.stdin);
   }
   child.on('error',warn);
@@ -137,19 +140,18 @@ async function handle(i,cmd){
   let s=sessions.get(i.guildId);
   if(s && !s.ready)return reply('Verbindung läuft.');
   if(s && s.channel!==channel.id) return reply('Der Bot ist in einem anderen Sprachkanal aktiv.');
-  if(cmd==='play'||cmd==='favoriten'){
-    const f=cmd==='play' && i.isChatInputCommand()?i.options.getAttachment('datei'):null;
-    const link=cmd==='favoriten'?'favoriten':i.isModalSubmit()?i.fields.getTextInputValue('url'):i.options.getString('link');
-    if(!!f===!!link) return reply('Gib entweder einen Link oder eine Datei an.');
+  if(cmd==='play'||cmd==='datei'||cmd==='favoriten'){
+    const f=cmd==='datei'?i.options.getAttachment('datei'):null;
+    const link=f?null:cmd==='favoriten'?'favoriten':i.isModalSubmit()?i.fields.getTextInputValue('url'):(i.options.getString('suche')||i.options.getString('link'));
+    if(!!f===!!link) return reply('Gib einen Songnamen oder Link ein.');
     if(f && (!/\.(mp3|wav|flac|ogg)$/i.test(f.name) || new URL(f.url).origin!=='https://cdn.discordapp.com')) return reply('Bitte MP3, WAV, FLAC oder OGG hochladen.');
     if(!channel.joinable || !channel.speakable) return reply('Ich brauche Verbinden und Sprechen sowie einen freien Platz.');
     const room=s?200-s.queue.length:201-p.pending.length;
     const limit=Math.min(cmd==='favoriten'?201:100,room);
     if(!limit && s) return reply('Die Liste ist voll.');
-    if(!f && cmd==='play' && (()=>{try{return !!music.source(link).kind}catch{return false}})() && !(i.isChatInputCommand() && i.options.getBoolean('youtube')) && !(i.isModalSubmit() && i.fields.getTextInputValue('accept').trim().toLowerCase()==='ja'))return reply('Spotify bietet keinen direkten Discord-Stream. Für mögliche andere Versionen /play mit youtube auf Wahr verwenden.');
     let tracks;
     try {tracks=!limit?[]:cmd==='favoriten'?p.favs.slice(0,limit):f?[{name:f.name,url:f.url}]:await music.load(link,limit);}
-    catch(e){ return reply(/^(Spotify |Bitte |Nur |Nutze )/.test(e.message)?e.message:'Import fehlgeschlagen. Öffentlichen Link und yt-dlp prüfen.'); }
+    catch(e){const reason=music.explain(e);console.warn('[Import]',reason);return reply(reason);}
     if(!tracks.length && limit) return reply('Keine verfügbaren Titel gefunden.');
     if(sessions.get(i.guildId)!==s || i.guild.voiceStates.cache.get(i.user.id)?.channelId!==channel.id) return reply('Kanal oder Sitzung geändert. Bitte erneut versuchen.');
     if(!s && p.pending.length){
@@ -190,12 +192,12 @@ async function handle(i,cmd){
 bot.on(Events.InteractionCreate,async i=>{
   if(!i.inCachedGuild()) return;
   if(i.isButton() && i.customId==='music:add'){
-    return i.showModal({custom_id:'music:play',title:'Musik hinzufügen',components:[{type:1,components:[{type:4,custom_id:'url',label:'Spotify, YouTube oder SoundCloud',style:1,required:true,max_length:1000}]},{type:1,components:[{type:4,custom_id:'accept',label:'Spotify via YouTube erlauben? Dann ja tippen',style:1,required:false,max_length:4}]}]}).catch(()=>{});
+    return i.showModal({custom_id:'music:play',title:'Musik hinzufügen',components:[{type:1,components:[{type:4,custom_id:'url',label:'Songname oder Link',style:1,required:true,max_length:2000}]}]}).catch(()=>{});
   }
   if(i.isButton() && sessions.get(i.guildId)?.message?.id!==i.message.id)return i.reply({content:'Dieser Player ist abgelaufen.',flags:MessageFlags.Ephemeral}).catch(()=>{});
   const cmd=i.isChatInputCommand()?i.commandName:i.customId?.split(':')[1];
   if(!cmd) return;
-  try {await i.deferReply({flags:MessageFlags.Ephemeral});if(cmd==='play'||cmd==='favoriten'){
+  try {await i.deferReply({flags:MessageFlags.Ephemeral});if(cmd==='play'||cmd==='datei'||cmd==='favoriten'){
     if(busy.has(i.guildId)) return await i.editReply('Ein Import läuft bereits.');
     busy.add(i.guildId);
     try {await handle(i,cmd)} finally {busy.delete(i.guildId)}
@@ -212,4 +214,5 @@ bot.once(Events.ClientReady,()=>{
 bot.on(Events.ShardError,e=>console.error('[Gateway]',e.name,e.code));
 bot.on(Events.ShardDisconnect,e=>console.warn('[Gateway] Getrennt, Code',e.code));
 bot.login(process.env.DISCORD_TOKEN).catch(e=>{console.error("[Login]",e.name,e.code);console.error('Anmeldung fehlgeschlagen. Prüfe Token und Internetverbindung.');process.exit(1);});
+
 
